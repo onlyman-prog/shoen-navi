@@ -856,7 +856,7 @@ window.onBanRead = (r, manual) => {
   banned = new Set(names);
   picking = false;
   history = [];
-  $("#detail").hidden = true;
+  hideDetail();
   if (tab !== "ban") document.querySelector('[data-tab="ban"]').click();
   else render();
   toast("読取: " + names.map(short).join("・") + (manual ? "（違えばタップで修正）" : ""));
@@ -866,7 +866,7 @@ window.onBanRead = (r, manual) => {
 function showBanTab() {
   picking = false;
   history = [];
-  $("#detail").hidden = true;
+  hideDetail();
   if (tab !== "ban") document.querySelector('[data-tab="ban"]').click();
   else render();
 }
@@ -1216,6 +1216,7 @@ function showDetail(key, replace) {
 
   const c = D.chars[key];
   if (!c) return goBack();
+  if (pmode && pmode.char !== c.name) setPmode(null);
   const isS = c.side === "s";
   $("#detail").style.setProperty("--hero", `url("${c.img.startsWith("gi/") ? c.img : sz(c.img, 256)}")`);
   title.innerHTML = `<img src="${esc(sz(c.img, 128))}" alt=""><div>
@@ -1246,8 +1247,9 @@ function showDetail(key, replace) {
     ${howSec}
     ${muSec}
     ${!isS ? counterSec(c) : ""}
-    <div class="sec"><div class="lbl">人格${api() && api().capture_persona ? '<button class="mini capp" data-capp title="ゲームで人格の網の画面を開いてから押すと、その画面を読み取ってこのキャラの構成として保存します">ゲーム画面から記録</button>' : ""}</div>
-      ${builds.length > 1 ? `<div class="chips">${builds.map((x, i) => `<button class="chip ${i ? "" : "on"}${x.mine ? " mine" : x.srcUrl ? " vid" : ""}" data-b="${i}" title="${esc(x.title || x.name)}">${esc(x.name)}</button>`).join("")}</div>` : ""}
+    <div class="sec"><div class="lbl">人格${api() && api().set_persona_mode ? `<button class="mini capp${pmode && pmode.char === c.name ? " on" : ""}" data-pmode title="ゲームのランキングで他の人の人格の網を開くたびに、自動で読み取って記録します">${pmode && pmode.char === c.name ? "読み取りモード終了" : "読み取りモード"}</button>` : ""}${api() && api().capture_persona ? '<button class="mini capp" data-capp title="ゲームで人格の網の画面を開いてから押すと、その画面を読み取ってこのキャラの構成として保存します">ゲーム画面から記録</button>' : ""}</div>
+      ${rankHTML(c, builds)}
+      ${builds.filter((x) => !x.rank).length > 1 ? `<div class="chips">${builds.map((x, i) => x.rank ? "" : `<button class="chip ${i ? "" : "on"}${x.mine ? " mine" : x.srcUrl ? " vid" : ""}" data-b="${i}" title="${esc(x.title || x.name)}">${esc(x.name)}</button>`).join("")}</div>` : ""}
       <div id="build">${b ? buildHTML(b, c.side, c.personas) : '<p class="none">情報なし</p>'}</div>
     </div>
     ${mu ? `<div class="sec"><div class="lbl">マップ相性</div>
@@ -1339,6 +1341,11 @@ function extraBuilds(c) {
   const same = (w) => (c.builds || []).find((b) => b.web && JSON.stringify(Object.entries(b.web.pts).sort()) === JSON.stringify(Object.entries(w.pts).sort()));
   for (const r of D.myPersonas || []) if (r.char === c.name) {
     const s = same(r.web);
+    if (r.src === "rank") {
+      out.push({ name: r.name || "記録", web: r.web, use: ends(r.web), mine: r.id, rank: true, count: r.count || 1,
+        desc: `ランキングで見た他の人の構成（${r.date}まで・同じ振り方 ${r.count || 1}人）${s ? `。神ゲー攻略の「${s.name}」と同じ振り方` : ""}${r.check ? "。合計が26ポイントにならないため読み取りに自信なし" : ""}` });
+      continue;
+    }
     out.push({ name: r.name || "記録", web: r.web, use: ends(r.web), mine: r.id,
       desc: `ゲーム画面から記録（${r.date}${(r.count || 1) > 1 ? `・同じ振り方を${r.count}回記録` : ""}）${s ? `。神ゲー攻略の「${s.name}」と同じ振り方` : ""}${r.check ? "。合計が26ポイントにならないため読み取りに自信なし" : ""}` });
   }
@@ -1369,10 +1376,67 @@ function buildHTML(b, side, personas) {
       ${rows ? `<div class="prows">${rows}</div>` : ""}
       ${b.tree ? `<div class="lbl2">元の画像（ゲーム画面）<small>タップで拡大</small></div><img class="tree raw" src="${esc(b.tree)}" data-zoom="${esc(b.tree)}" alt="人格ツリー" loading="lazy">` : ""}</details>` : ""}`;
 }
+/* ---------- 人格の読み取りモード (ランキングで他の人の人格を連続で記録) ---------- */
+let pmode = null; // { char, n, overlap }
+function hideDetail() {
+  $("#detail").hidden = true;
+  if (pmode) setPmode(null);
+}
+function setPmode(c) {
+  pmode = c ? { char: c.name, n: 0, overlap: false } : null;
+  api() && api().set_persona_mode && api().set_persona_mode(c ? c.name : null, c ? c.side : null);
+}
+function redrawDetail() {
+  const body = $("#dbody"), y = body.scrollTop, key = history[history.length - 1];
+  if (!key || $("#detail").hidden) return;
+  showDetail(key, true);
+  body.scrollTop = y;
+}
+/* 2つの構成の違い (振り方が違うマスの名前) */
+function webDiff(side, a, b) {
+  const N = (D.personaLayout && D.personaLayout.names[side]) || {};
+  const ks = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...ks].filter((k) => (a[k] || 0) !== (b[k] || 0)).map((k) => ({ name: N[k] || `マス${k}`, d: Math.abs((a[k] || 0) - (b[k] || 0)) }));
+}
+function rankHTML(c, builds) {
+  const on = pmode && pmode.char === c.name;
+  const rk = builds.map((b, i) => ({ b, i })).filter((x) => x.b.rank).sort((x, y) => y.b.count - x.b.count);
+  const total = rk.reduce((a, x) => a + x.b.count, 0);
+  const bar = on ? `<div class="pmbar"><i class="pdot"></i><div><b>読み取りモード中</b>（今回 ${pmode.n}件）<br>
+      ゲームのランキングで${esc(c.name)}を使っている人の人格の網を開くと、自動で記録します。次の人を開けばまた記録。同じ振り方はまとめて人数を数えます。
+      ${pmode.overlap ? '<br><span class="warn">このアプリの窓がゲームの人格の網に重なっているため自動で読めません。窓をずらすか、網を開いて <b>F9</b> を押してください。</span>' : "<br><small>うまく読めないときは網を開いて F9 でも記録できます。</small>"}</div></div>` : "";
+  if (!rk.length) return bar;
+  // 似ている記録 (違いが2ポイント以内): 読み間違いの可能性があるのでまとめられるように
+  const sim = [];
+  for (let i = 0; i < rk.length; i++) for (let j = i + 1; j < rk.length; j++) {
+    const df = webDiff(c.side, rk[i].b.web.pts, rk[j].b.web.pts);
+    if (df.reduce((a, x) => a + x.d, 0) <= 2) sim.push([rk[i].b, rk[j].b, df]);
+  }
+  const rows = rk.map(({ b, i }) => `<div class="rrow" data-b="${i}"><b class="rcnt">${b.count}人</b><span>${esc(b.name)}</span><span class="rpct">${Math.round((b.count / total) * 100)}%</span><button class="mini" data-delp="${b.mine}" title="この記録を削除">×</button></div>`).join("");
+  const sims = sim.length ? `<div class="lbl2">似ている記録 <small>読み間違いかもしれない組。押すと人数の多い方にまとめます</small></div>${sim.map(([a, b2, df]) => `<div class="rsim"><span>「${esc(a.name)}」と「${esc(b2.name)}」<small>違い：${df.map((x) => esc(x.name)).join("・")}</small></span><button class="mini" data-mergep="${a.mine},${b2.mine}">まとめる</button></div>`).join("")}` : "";
+  return `${bar}<details class="more rankp"${on ? " open" : ""}><summary>ランキングで集めた人格（${total}人分・${rk.length}種類）</summary>
+    <p class="none">人数の多い順。押すと下に網を表示します。</p>
+    <div class="rlist">${rows}</div>${sims}</details>`;
+}
+// Pythonから: 読み取りモードの状態 / 記録結果
+window.onPersonaMode = (st) => {
+  if (!pmode) return;
+  Object.assign(pmode, st);
+  redrawDetail();
+};
+window.onPersonaRead = (r) => {
+  if (!r || r.error) return toast((r && r.error) || "読み取りに失敗しました", 3000);
+  D.myPersonas = r.recs;
+  if (pmode && r.n) pmode.n = r.n;
+  redrawDetail();
+  const row = [...document.querySelectorAll("#dbody .rrow")].find((x) => x.querySelector("span").textContent === r.rec.name);
+  if (row) { row.classList.add("new"); row.click(); }
+  toast(r.dup ? `記録 ${r.n || ""}件目：${r.rec.name}（同じ振り方 ${r.rec.count}人目）` : `記録 ${r.n || ""}件目：${r.rec.name}（新しい振り方・合計 ${r.total}ポイント）`, 2500);
+};
 function goBack() {
   history.pop();
   if (history.length) showDetail(history[history.length - 1], true);
-  else $("#detail").hidden = true;
+  else hideDetail();
 }
 
 /* ---------- イベント ---------- */
@@ -1382,7 +1446,7 @@ $("#tabs").addEventListener("click", (e) => {
   tab = t.dataset.tab;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b === t));
   history = [];
-  $("#detail").hidden = true;
+  hideDetail();
   render();
   $("#list").scrollTop = 0;
 });
@@ -1445,14 +1509,27 @@ document.addEventListener("click", (e) => {
     });
     return;
   }
+  if (e.target.closest("[data-pmode]")) {
+    const c = D.chars[history[history.length - 1]];
+    if (!c) return;
+    setPmode(pmode && pmode.char === c.name ? null : c);
+    redrawDetail();
+    return toast(pmode ? "読み取りモード開始。ゲームでランキングの人の人格の網を開いてください" : "読み取りモードを終了しました", 2500);
+  }
+  const mg = e.target.closest("[data-mergep]");
+  if (mg) {
+    const [a, b] = mg.dataset.mergep.split(",").map(Number);
+    api().merge_persona(a, b).then((recs) => { D.myPersonas = recs; redrawDetail(); toast("まとめました", 1500); });
+    return;
+  }
   const dp = e.target.closest("[data-delp]");
   if (dp) {
-    api().delete_persona(+dp.dataset.delp).then((recs) => { D.myPersonas = recs; showDetail(history[history.length - 1], true); toast("削除しました", 1500); });
+    api().delete_persona(+dp.dataset.delp).then((recs) => { D.myPersonas = recs; redrawDetail(); toast("削除しました", 1500); });
     return;
   }
   const bb = e.target.closest("[data-b]");
   if (bb) {
-    document.querySelectorAll("#dbody .chip").forEach((x) => x.classList.toggle("on", x === bb));
+    document.querySelectorAll("#dbody .chip, #dbody .rrow").forEach((x) => x.classList.toggle("on", x === bb));
     $("#build").innerHTML = buildHTML($("#dbody")._builds[+bb.dataset.b], $("#dbody")._side, $("#dbody")._personas);
     return;
   }

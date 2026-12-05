@@ -546,7 +546,7 @@ def merge_records(recs):
     """同じキャラで振り方が同じ記録を1つにまとめ、型と違いが分かる名前を付ける"""
     groups = {}
     for r in recs:
-        key = (r["char"], json.dumps(sorted(r["web"]["pts"].items())))
+        key = (r["char"], r.get("src", ""), json.dumps(sorted(r["web"]["pts"].items())))
         g = groups.get(key)
         if g:
             g["count"] = g.get("count", 1) + r.get("count", 1)

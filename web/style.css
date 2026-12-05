@@ -848,3 +848,25 @@ details.howto .ctips li { padding-left: 14px; position: relative; }
 details.howto .ctips li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: var(--gold2); }
 details.howto .none { margin: 8px 0 0; font-size: 10px; }
 details.howto .src { margin-left: 6px; }
+
+/* 人格の読み取りモード */
+.lbl .capp + .capp { margin-left: 6px; }
+.lbl .capp.on { background: rgba(226,100,90,.15); border-color: rgba(226,100,90,.6); color: #ff9a90; }
+.pmbar { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0 8px; padding: 9px 11px; border-radius: 10px; border: 1px solid rgba(226,100,90,.45); background: rgba(226,100,90,.08); font-size: 12px; line-height: 1.6; color: var(--sub); }
+.pmbar b { color: var(--text, #eee); }
+.pmbar .warn { color: #ffb27a; }
+.pmbar small { opacity: .75; }
+.pdot { flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: #e2645a; animation: pblink 1.2s infinite; }
+@keyframes pblink { 50% { opacity: .25; } }
+details.rankp .rlist { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.rrow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; font-size: 12px; }
+.rrow:hover { border-color: rgba(220,189,124,.5); }
+.rrow.on { border-color: var(--accent); }
+.rrow.new { animation: rnew 1.6s ease-out; }
+@keyframes rnew { from { background: rgba(122,211,143,.35); } }
+.rrow span:nth-of-type(1) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcnt { flex: none; min-width: 34px; color: var(--gold1); }
+.rpct { flex: none; color: var(--sub); font-size: 11px; }
+.rrow .mini { padding: 0 7px; }
+.rsim { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 5px 2px; font-size: 12px; border-bottom: 1px dashed var(--line); }
+.rsim small { display: block; color: var(--sub); }

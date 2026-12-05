@@ -80,6 +80,7 @@ class Api:
         self._shots = vision.AutoShots() if vision else None
         self._watcher = None
         self._harvest_t = 0.0
+        self._pmode = None         # 人格の読み取りモード (ランキングで他の人の人格を連続で記録)
 
     # ================= JSから呼ぶ =================
     def get_data(self):
@@ -199,13 +200,22 @@ class Api:
 
     def capture_persona(self, char, side, label=""):
         """ゲームの「人格の網」の画面を撮影し、どのマスに何ポイントかを読み取って保存する。"""
+        img = self._grab_persona()
+        if isinstance(img, dict):
+            return img
+        return self._save_persona(img, char, side, "")
+
+    def _persona_web(self):
+        if not vision:
+            return None
+        sys.path.insert(0, str(ROOT / "tools"))
+        import persona_web
+        return persona_web
+
+    def _grab_persona(self):
+        """アプリの窓が重なっていれば一瞬隠してゲーム画面を撮る。失敗時は {"error"}"""
         if not vision:
             return {"error": "画像認識ライブラリがありません: " + VISION_ERR}
-        try:
-            sys.path.insert(0, str(ROOT / "tools"))
-            import persona_web
-        except Exception as e:
-            return {"error": f"読み取りの準備に失敗しました: {e}"}
         me = find_app_window()
         hide = vision.overlaps(me, [[0, 0, 1, 1]])
         if hide:
@@ -215,10 +225,18 @@ class Api:
             img = vision.capture()
         finally:
             if hide:
-                ctypes.windll.user32.ShowWindow(me, 5)
+                ctypes.windll.user32.ShowWindow(me, 4)  # SW_SHOWNOACTIVATE
         if img is None:
             return {"error": "ゲーム画面が見つかりません（最小化していると撮れません）"}
-        r = persona_web.read(img)
+        return img
+
+    def _save_persona(self, img, char, side, src, r=None):
+        """読み取って my_personas.json に保存。src="rank" はランキングで見た他の人の構成"""
+        try:
+            persona_web = self._persona_web()
+        except Exception as e:
+            return {"error": f"読み取りの準備に失敗しました: {e}"}
+        r = r or persona_web.read(img)
         if not r:
             vision.save_capture(img)
             return {"error": "人格の網の画面が見つかりませんでした。ゲームで人格の網を開いた状態で押してください"}
@@ -233,12 +251,88 @@ class Api:
         vision.imwrite(shot_dir / f"{rid}.png", img)
         rec = {"id": rid, "char": char, "side": side, "date": time.strftime("%Y-%m-%d"), "images": [f"{rid}.png"],
                "web": {"pts": pts, "low": bool(reg and reg[2] < 300), "unsure": [str(n) for n in getattr(persona_web.read, "unsure", [])]}}
+        if src:
+            rec["src"] = src
         path = ROOT / "data" / "my_personas.json"
-        recs = persona_web.merge_records(read_json(path, []) + [rec])
-        write_json(path, recs)
+        with self._lock:
+            recs = persona_web.merge_records(read_json(path, []) + [rec])
+            write_json(path, recs)
         key = json.dumps(sorted(pts.items()))
-        mine = next(r for r in recs if r["char"] == char and json.dumps(sorted(r["web"]["pts"].items())) == key)
+        mine = next(x for x in recs if x["char"] == char and x.get("src", "") == src and json.dumps(sorted(x["web"]["pts"].items())) == key)
         return {"ok": True, "rec": mine, "recs": recs, "total": sum(pts.values()), "dup": mine.get("count", 1) > 1}
+
+    def set_persona_mode(self, char=None, side=None):
+        """読み取りモードの開始 (char 指定) / 終了 (None)。開始中はゲームで人格の網が開かれるたびに自動で記録する"""
+        self._pmode = {"char": char, "side": side, "last": None, "cand": None, "absent": True, "n": 0, "overlap": None} if char else None
+        return True
+
+    def merge_persona(self, keep, drop):
+        """似ている記録 (読み間違いなど) を1つにまとめる。drop の回数を keep に足す"""
+        path = ROOT / "data" / "my_personas.json"
+        with self._lock:
+            recs = read_json(path, [])
+            k = next((r for r in recs if r.get("id") == keep), None)
+            d = next((r for r in recs if r.get("id") == drop), None)
+            if k and d and k is not d:
+                k["count"] = k.get("count", 1) + d.get("count", 1)
+                k["images"] = sorted(set(k.get("images", []) + d.get("images", [])))
+                k["date"] = max(k.get("date", ""), d.get("date", ""))
+                recs = [r for r in recs if r is not d]
+                try:
+                    recs = self._persona_web().merge_records(recs)
+                except Exception:
+                    pass
+                write_json(path, recs)
+        return recs
+
+    def _persona_tick(self, img):
+        """読み取りモード中、ゲーム画面1枚ごとに呼ぶ。網が出ていて読みが2回続けて同じなら記録する"""
+        m = self._pmode
+        try:
+            pw = self._persona_web()
+        except Exception:
+            return
+        me = find_app_window()
+        ov = vision.overlaps(me, [[0.2, 0.05, 0.8, 0.95]])
+        if ov != m["overlap"]:
+            m["overlap"] = ov
+            self._js(f"onPersonaMode({json.dumps({'overlap': ov})})")
+        if ov:
+            return  # 窓が網に重なっている間は F9 で撮ってもらう
+        if not pw.register(img):
+            m["absent"], m["cand"] = True, None
+            return
+        r = pw.read(img)
+        pts = {str(n): int(a) for n, a, b, act in (r or []) if a}
+        if not pts:
+            return
+        key = json.dumps(sorted(pts.items()))
+        if m["cand"] != key:  # 画面の切り替わり途中かもしれないので、次も同じ読みなら記録
+            m["cand"] = key
+            return
+        if key == m["last"] and not m["absent"]:
+            return  # 同じ画面を見続けているだけ
+        m["last"], m["absent"] = key, False
+        res = self._save_persona(img, m["char"], m["side"], "rank", r)
+        if res.get("ok"):
+            m["n"] += 1
+            res["n"] = m["n"]
+        self._js(f"onPersonaRead({json.dumps(res, ensure_ascii=False)})")
+
+    def _persona_hotkey(self):
+        m = self._pmode
+        if not m:
+            return
+        img = self._grab_persona()
+        if isinstance(img, dict):
+            res = img
+        else:
+            res = self._save_persona(img, m["char"], m["side"], "rank")
+            if res.get("ok"):
+                m["n"] += 1
+                res["n"] = m["n"]
+                m["last"], m["absent"] = json.dumps(sorted(res["rec"]["web"]["pts"].items())), False
+        self._js(f"onPersonaRead({json.dumps(res, ensure_ascii=False)})")
 
     def delete_persona(self, rid):
         path = ROOT / "data" / "my_personas.json"
@@ -367,9 +461,12 @@ class Api:
         user32 = ctypes.windll.user32
         if not user32.RegisterHotKey(None, 1, 0x4000, 0x77):  # MOD_NOREPEAT, VK_F8
             return
+        user32.RegisterHotKey(None, 2, 0x4000, 0x78)  # F9: 人格の読み取りモード中の手動撮影
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
-            if msg.message == 0x0312:  # WM_HOTKEY
+            if msg.message == 0x0312 and msg.wParam == 2:
+                self._persona_hotkey()
+            elif msg.message == 0x0312:  # WM_HOTKEY
                 r = self.read_now()
                 self._js(f"onBanRead({json.dumps(r, ensure_ascii=False)}, true)")
 
@@ -397,6 +494,9 @@ class Api:
                 # 場面が変わったら自動スクショ
                 if self._settings.get("auto_shot"):
                     self._shots.maybe_save(img)
+                if self._pmode:
+                    self._persona_tick(img)
+                    continue
                 if not self._settings.get("auto_read"):
                     continue
                 # ランク戦の試合前画面をOCRで読む
