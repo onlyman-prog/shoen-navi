@@ -839,3 +839,12 @@ em.gs, em.gh { font-style: normal; font-weight: 800; font-size: 9.5px; padding: 
   .gcols, .gloss { grid-template-columns: 1fr; }
   .groles { grid-template-columns: 1fr 1fr; }
 }
+
+/* キャラ詳細: 使い方 */
+details.howto { margin: 0 0 10px; border-color: #dcbd7c40; background: linear-gradient(135deg, rgba(220,189,124,.07), rgba(255,255,255,.015) 60%); }
+details.howto > summary { color: var(--gold1); font-weight: 700; font-size: 12.5px; }
+.hrole { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; font-weight: 700; }
+details.howto .ctips li { padding-left: 14px; position: relative; }
+details.howto .ctips li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: var(--gold2); }
+details.howto .none { margin: 8px 0 0; font-size: 10px; }
+details.howto .src { margin-left: 6px; }

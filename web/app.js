@@ -1236,7 +1236,14 @@ function showDetail(key, replace) {
     <div class="sec"><div class="lbl"><span><span class="bad">苦手</span>${isS ? "なハンター" : "なサバイバー"}</span></div>${muRow(mu.bad)}</div>` : `
     <div class="sec"><div class="lbl"><span><span class="good">得意</span>${isS ? "なハンター" : "なサバイバー"}</span></div>${row(isS ? c.goodH : c.goodS)}</div>
     <div class="sec"><div class="lbl"><span><span class="bad">苦手</span>${isS ? "なハンター" : "なサバイバー"}</span></div>${row(isS ? c.badH : c.badS)}</div>`;
+  const ht = D.howto && D.howto[c.name];
+  const howSec = ht ? `<details class="more howto"><summary>使い方・立ち回り（初心者向け）</summary>
+      <p class="hrole">${esc(ht.r)}</p>
+      <ul class="ctips">${ht.p.map((x) => `<li><span>${esc(x)}</span></li>`).join("")}</ul>
+      <p class="none">5chWikiのキャラページ（概要・立ち回り）を短くまとめたもの<span class="src" data-url="${esc(c.wiki || "")}">元のページ</span></p>
+    </details>` : "";
   body.innerHTML = `
+    ${howSec}
     ${muSec}
     ${!isS ? counterSec(c) : ""}
     <div class="sec"><div class="lbl">人格${api() && api().capture_persona ? '<button class="mini capp" data-capp title="ゲームで人格の網の画面を開いてから押すと、その画面を読み取ってこのキャラの構成として保存します">ゲーム画面から記録</button>' : ""}</div>
