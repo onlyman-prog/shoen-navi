@@ -1240,7 +1240,7 @@ function showDetail(key, replace) {
   const howSec = ht ? `<details class="more howto"><summary>使い方・立ち回り（初心者向け）</summary>
       <p class="hrole">${esc(ht.r)}</p>
       <ul class="ctips">${ht.p.map((x) => `<li><span>${esc(x)}</span></li>`).join("")}</ul>
-      <p class="none">5chWikiのキャラページ（概要・立ち回り）を短くまとめたもの<span class="src" data-url="${esc(c.wiki || "")}">元のページ</span></p>
+      ${ht.src ? `<p class="none">YouTubeの解説動画を短くまとめたもの：${ht.src.map(([t, u, d]) => `<span class="src" data-url="${esc(u)}">${esc(t)}（${esc(d)}）</span>`).join(" ")}</p>` : `<p class="none">5chWikiのキャラページ（概要・立ち回り）を短くまとめたもの<span class="src" data-url="${esc(c.wiki || "")}">元のページ</span></p>`}
     </details>` : "";
   body.innerHTML = `
     ${howSec}
